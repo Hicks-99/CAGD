@@ -2,9 +2,11 @@ import * as THREE from "three";
 import type { Point, PointManager } from "./Point";
 import type { Viewport } from "./Viewport";
 
-const parameterMin = -1;
-const parameterMax = 2;
+const deCasteljauParameterMin = -1;
+const deCasteljauParameterMax = 2;
 const curveSamples = 240;
+
+export type CurveAlgorithm = "deCasteljau" | "bernstein";
 const levelColors = [0x2563eb, 0x16a34a, 0x9333ea, 0xd97706, 0x0891b2];
 
 export class BezierCurve {
@@ -25,7 +27,9 @@ export class BezierCurve {
 	private readonly dynamicMeshes: THREE.Mesh[] = [];
 	private readonly unsubscribeFromPoints: () => void;
 	private parameter = 0.5;
+	private algorithm: CurveAlgorithm = "bernstein";
 	private showConstruction = false;
+	private showBernsteinPolynomials = true;
 	private showIntermediatePoints = false;
 
 	constructor(
@@ -43,10 +47,16 @@ export class BezierCurve {
 		parameter: number,
 		showConstruction: boolean,
 		showIntermediatePoints: boolean,
+		algorithm: CurveAlgorithm = "deCasteljau",
+		showBernsteinPolynomials = false,
 	): void {
-		this.parameter = Math.min(parameterMax, Math.max(parameterMin, parameter));
+		this.algorithm = algorithm;
+		this.parameter = algorithm === "bernstein"
+			? Math.min(1, Math.max(0, parameter))
+			: Math.min(deCasteljauParameterMax, Math.max(deCasteljauParameterMin, parameter));
 		this.showConstruction = showConstruction;
 		this.showIntermediatePoints = showIntermediatePoints;
+		this.showBernsteinPolynomials = showBernsteinPolynomials;
 		this.update();
 	}
 
@@ -78,12 +88,24 @@ export class BezierCurve {
 
 		const curve: THREE.Vector3[] = [];
 		for (let sample = 0; sample <= curveSamples; sample++) {
-			const t = parameterMin + (parameterMax - parameterMin) * (sample / curveSamples);
-			curve.push(this.evaluate(controlPoints, t));
+			const progress = sample / curveSamples;
+			const t = this.algorithm === "bernstein"
+				? progress
+				: deCasteljauParameterMin +
+					(progress * (deCasteljauParameterMax - deCasteljauParameterMin));
+			curve.push(
+				this.algorithm === "bernstein"
+					? this.evaluateBernstein(controlPoints, t)
+					: this.evaluateDeCasteljau(controlPoints, t),
+			);
 		}
 		this.addLine(curve, this.curveMaterial, 0.55);
 
-		if (this.showConstruction || this.showIntermediatePoints) {
+		if (this.showBernsteinPolynomials) {
+			this.drawBernsteinPolynomials(controlPoints.length);
+		}
+
+		if (this.algorithm === "deCasteljau" && (this.showConstruction || this.showIntermediatePoints)) {
 			let level = controlPoints;
 			let levelIndex = 0;
 			while (level.length > 1) {
@@ -112,7 +134,7 @@ export class BezierCurve {
 		this.viewport.render();
 	};
 
-	private evaluate(points: THREE.Vector3[], t: number): THREE.Vector3 {
+	private evaluateDeCasteljau(points: THREE.Vector3[], t: number): THREE.Vector3 {
 		let level = points.map((point) => point.clone());
 		while (level.length > 1) {
 			level = level.slice(0, -1).map((point, index) =>
@@ -120,6 +142,41 @@ export class BezierCurve {
 			);
 		}
 		return level[0];
+	}
+
+	private evaluateBernstein(points: THREE.Vector3[], t: number): THREE.Vector3 {
+		const degree = points.length - 1;
+		const result = new THREE.Vector3();
+		for (let index = 0; index <= degree; index++) {
+			const weight = this.binomialCoefficient(degree, index) *
+				(1 - t) ** (degree - index) * t ** index;
+			result.addScaledVector(points[index], weight);
+		}
+		return result;
+	}
+
+	private binomialCoefficient(n: number, k: number): number {
+		let result = 1;
+		for (let index = 1; index <= k; index++) {
+			result = (result * (n - index + 1)) / index;
+		}
+		return result;
+	}
+
+	private drawBernsteinPolynomials(controlPointCount: number): void {
+		const domainStart = 0;
+		const domainEnd = 1;
+		const amplitude = Math.max(0.8, Math.min(2.5, controlPointCount * 0.25));
+		for (let index = 0; index < controlPointCount; index++) {
+			const samples: THREE.Vector3[] = [];
+			for (let sample = 0; sample <= curveSamples; sample++) {
+				const t = sample / curveSamples;
+				const value = this.binomialCoefficient(controlPointCount - 1, index) *
+					(1 - t) ** (controlPointCount - index - 1) * t ** index;
+				samples.push(new THREE.Vector3(domainStart + t * (domainEnd - domainStart), value * amplitude, 0));
+			}
+			this.addLine(samples, this.constructionMaterials[index % levelColors.length], 0.4 + index * 0.001);
+		}
 	}
 
 	private addLine(points: THREE.Vector3[], material: THREE.LineBasicMaterial, z: number): void {
