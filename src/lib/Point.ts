@@ -49,6 +49,7 @@ export class Point {
 
 export class PointManager {
 	private readonly points: Point[] = [];
+	private readonly listeners = new Set<() => void>();
 	private readonly pointGeometry = new THREE.CircleGeometry(0.05);
 	private readonly pointMaterial = new THREE.MeshBasicMaterial({
 		color: 0xff0000,
@@ -69,6 +70,7 @@ export class PointManager {
 		const point = new Point(index, x, y, pointMesh);
 		point.subscribe(this.onPointChanged);
 		this.points.push(point);
+		this.notify();
 
 		return point;
 	}
@@ -81,7 +83,17 @@ export class PointManager {
 
 		this.scene.remove(point.mesh);
 		this.points.splice(index, 1);
+		this.notify();
 		this.viewport.render();
+	}
+
+	public subscribe(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	private notify(): void {
+		for (const listener of this.listeners) listener();
 	}
 
 	public getPoints(): Point[] {

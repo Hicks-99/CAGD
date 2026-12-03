@@ -8,11 +8,16 @@
 	import { type Toolbar, SceneState } from "../state.svelte.ts";
 	import { PointManager } from "../Point";
 	import { VectorManager } from "../Vector";
+	import { BezierCurve } from "../BezierCurve";
 
 	let { polygon }: { polygon: THREE.Vector2[] | null } = $props();
 	const toolbar: Toolbar = getContext("toolbar");
-	let sceneState: SceneState | null = null;
+	let sceneState: SceneState | null = $state(null);
+	let bezierCurve: BezierCurve | null = $state(null);
 	let isInitialized = $state(false);
+	let parameter = $state(0.5);
+	let showConstruction = $state(false);
+	let showIntermediatePoints = $state(false);
 
 	let canvasRef!: HTMLCanvasElement;
 	let canvasWidth = $state(0);
@@ -56,16 +61,25 @@
 		const pointManager = new PointManager(scene, viewport);
 		const vectorManager = new VectorManager(scene, viewport);
 		sceneState = new SceneState(pointManager, vectorManager);
+		bezierCurve = new BezierCurve(scene, pointManager, viewport);
+		bezierCurve.setOptions(parameter, showConstruction, showIntermediatePoints);
 
 		new Tools(canvasRef, scene, viewport, toolbar, sceneState);
 		isInitialized = true;
 		viewport.render();
 
 		return () => {
+			bezierCurve?.dispose();
 			coordSystem.dispose();
 			viewport?.dispose();
 		};
 	});
+
+	$effect(() => {
+			if (bezierCurve) {
+				bezierCurve.setOptions(parameter, showConstruction, showIntermediatePoints);
+			}
+		});
 
 	$effect(() => {
 		if (
@@ -130,6 +144,15 @@
 </script>
 
 <div bind:clientHeight={canvasHeight} bind:clientWidth={canvasWidth} class="canvas-container">
+	<div class="curve-controls" aria-label="Bézier-Kurveneinstellungen">
+		<label>
+			<span>t = {parameter.toFixed(2)}</span>
+			<input type="range" min="-1" max="2" step="0.01" bind:value={parameter} aria-label="Kurvenparameter t" />
+		</label>
+		<label><input type="checkbox" bind:checked={showConstruction} /> Konstruktion</label>
+		<label><input type="checkbox" bind:checked={showIntermediatePoints} /> Zwischenpunkte</label>
+		<span class="point-count">{sceneState?.PointManager.getPoints().length ?? 0} Kontrollpunkte</span>
+	</div>
     <canvas bind:this={canvasRef}></canvas>
 </div>
 
@@ -141,6 +164,37 @@
         overflow: hidden;
         border-radius: 8px;
     }
+
+	.curve-controls {
+		position: absolute;
+		z-index: 2;
+		top: 0.75rem;
+		left: 0.75rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem;
+		max-width: calc(100% - 1.5rem);
+		padding: 0.5rem 0.75rem;
+		border-radius: 6px;
+		background: rgb(255 255 255 / 90%);
+		color: #111827;
+		font: 0.8rem system-ui, sans-serif;
+	}
+
+	.curve-controls label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+
+	.curve-controls input[type="range"] {
+		width: 8rem;
+	}
+
+	.point-count {
+		color: #4b5563;
+	}
 
     canvas {
         position: absolute;
