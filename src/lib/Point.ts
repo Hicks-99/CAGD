@@ -60,8 +60,8 @@ export class PointManager {
 		private readonly viewport: Viewport,
 	) {}
 
-	public addPoint(x: number, y: number): Point {
-		const index = this.points.length;
+	public addPoint(x: number, y: number, insertAt = this.points.length): Point {
+		const index = Math.min(Math.max(insertAt, 0), this.points.length);
 		const pointMesh = new THREE.Mesh(this.pointGeometry, this.pointMaterial);
 		pointMesh.position.set(x, y, 2);
 		pointMesh.renderOrder = 10;
@@ -69,7 +69,7 @@ export class PointManager {
 
 		const point = new Point(index, x, y, pointMesh);
 		point.subscribe(this.onPointChanged);
-		this.points.push(point);
+		this.points.splice(index, 0, point);
 		this.notify();
 
 		return point;

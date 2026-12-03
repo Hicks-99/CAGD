@@ -13,12 +13,17 @@ export class SceneState {
 		public readonly VectorManager: VectorManager,
 	) {}
 
-	public insertPointIntoVector(
-		vector: Vector,
-		x: number,
-		y: number,
-	): Point {
-		const point = this.PointManager.addPoint(x, y);
+	public insertPointIntoVector(vector: Vector, x: number, y: number): Point {
+		const fromIndex = this.PointManager.getPoints().indexOf(vector.from);
+		const toIndex = this.PointManager.getPoints().indexOf(vector.to);
+		let insertAt = this.PointManager.getPoints().length;
+
+		if (fromIndex !== -1 && toIndex === fromIndex + 1) {
+			insertAt = toIndex;
+		} else if (fromIndex !== -1 && fromIndex === toIndex + 1) {
+			insertAt = fromIndex;
+		}
+		const point = this.PointManager.addPoint(x, y, insertAt);
 		this.VectorManager.removeVector(vector);
 		this.VectorManager.addVector(vector.from, point);
 		this.VectorManager.addVector(point, vector.to);
@@ -46,13 +51,10 @@ export class SceneState {
 
 		if (
 			replacement &&
-			!this.VectorManager
-				.getVectors()
-				.some(
-					(vector) =>
-						vector.from === replacement?.from &&
-						vector.to === replacement?.to,
-				)
+			!this.VectorManager.getVectors().some(
+				(vector) =>
+					vector.from === replacement?.from && vector.to === replacement?.to,
+			)
 		) {
 			this.VectorManager.addVector(replacement.from, replacement.to);
 		}
