@@ -8,7 +8,8 @@
 	import { type Toolbar, SceneState } from "../state.svelte.ts";
 	import { PointManager } from "../Point";
 	import { VectorManager } from "../Vector";
-	import { BezierCurve, type CurveAlgorithm } from "../BezierCurve";
+	import { BezierCurve, parameterRanges, type CurveAlgorithm } from "../BezierCurve";
+	import BernsteinPlot from "./BernsteinPlot.svelte";
 
 	let { polygon }: { polygon: THREE.Vector2[] | null } = $props();
 	const toolbar: Toolbar = getContext("toolbar");
@@ -17,9 +18,26 @@
 	let isInitialized = $state(false);
 	let parameter = $state(0.5);
 	let algorithm = $state<CurveAlgorithm>("bernstein");
+	let showControlPolygon = $state(true);
 	let showConstruction = $state(false);
 	let showIntermediatePoints = $state(false);
-	let showBernsteinPolynomials = $state(false);
+	let showBernsteinPolynomials = $state(true);
+	let controlPointCount = $state(0);
+	let parameterRange = $derived(parameterRanges[algorithm]);
+
+	function onAlgorithmChange(): void {
+		parameter = Math.min(parameterRange.max, Math.max(parameterRange.min, parameter));
+	}
+
+	function curveOptions() {
+		return {
+			algorithm,
+			parameter,
+			showControlPolygon,
+			showConstruction,
+			showIntermediatePoints,
+		};
+	}
 
 	let canvasRef!: HTMLCanvasElement;
 	let canvasWidth = $state(0);
@@ -63,14 +81,18 @@
 		const pointManager = new PointManager(scene, viewport);
 		const vectorManager = new VectorManager(scene, viewport);
 		sceneState = new SceneState(pointManager, vectorManager);
+		const unsubscribeFromPointCount = pointManager.subscribe(() => {
+			controlPointCount = pointManager.getPoints().length;
+		});
 		bezierCurve = new BezierCurve(scene, pointManager, viewport);
-		bezierCurve.setOptions(parameter, showConstruction, showIntermediatePoints, algorithm, showBernsteinPolynomials);
+		bezierCurve.setOptions(curveOptions());
 
 		new Tools(canvasRef, scene, viewport, toolbar, sceneState);
 		isInitialized = true;
 		viewport.render();
 
 		return () => {
+			unsubscribeFromPointCount();
 			bezierCurve?.dispose();
 			coordSystem.dispose();
 			viewport?.dispose();
@@ -79,7 +101,7 @@
 
 	$effect(() => {
 		if (bezierCurve) {
-			bezierCurve.setOptions(parameter, showConstruction, showIntermediatePoints, algorithm, showBernsteinPolynomials);
+			bezierCurve.setOptions(curveOptions());
 		}
 	});
 
@@ -149,20 +171,40 @@
 	<div class="curve-controls" aria-label="Bézier-Kurveneinstellungen">
 		<label>
 			<span>Algorithmus</span>
-			<select bind:value={algorithm} aria-label="Kurvenalgorithmus">
+			<select bind:value={algorithm} onchange={onAlgorithmChange} aria-label="Kurvenalgorithmus">
 				<option value="deCasteljau">de Casteljau</option>
 				<option value="bernstein">Bernsteinpolynome</option>
 			</select>
 		</label>
 		<label>
-			<span>t = {parameter.toFixed(2)}</span>
-			<input type="range" min="0" max="1" step="0.01" bind:value={parameter} aria-label="Kurvenparameter t" />
+			<span class="parameter-label">t = {parameter.toFixed(2)}</span>
+			<span class="range-bound">{parameterRange.min}</span>
+			<input
+				type="range"
+				min={parameterRange.min}
+				max={parameterRange.max}
+				step="0.01"
+				bind:value={parameter}
+				aria-label="Kurvenparameter t von {parameterRange.min} bis {parameterRange.max}"
+			/>
+			<span class="range-bound">{parameterRange.max}</span>
 		</label>
-		<label><input type="checkbox" bind:checked={showConstruction} disabled={algorithm !== "deCasteljau"} /> de-Casteljau-Konstruktion</label>
-		<label><input type="checkbox" bind:checked={showIntermediatePoints} disabled={algorithm !== "deCasteljau"} /> de-Casteljau-Zwischenpunkte</label>
-		<label><input type="checkbox" bind:checked={showBernsteinPolynomials} /> Bernsteinpolynome</label>
-		<span class="point-count">{sceneState?.PointManager.getPoints().length ?? 0} Kontrollpunkte</span>
+		<label><input type="checkbox" bind:checked={showControlPolygon} /> Kontrollpolygon</label>
+		{#if algorithm === "deCasteljau"}
+			<label><input type="checkbox" bind:checked={showConstruction} /> Konstruktion</label>
+			<label><input type="checkbox" bind:checked={showIntermediatePoints} /> Zwischenpunkte</label>
+		{:else}
+			<label><input type="checkbox" bind:checked={showBernsteinPolynomials} /> Bernsteinpolynome</label>
+		{/if}
+		<span class="point-count">
+			{controlPointCount} Kontrollpunkte (Grad {Math.max(controlPointCount - 1, 0)})
+		</span>
 	</div>
+	{#if algorithm === "bernstein" && showBernsteinPolynomials && controlPointCount >= 2}
+		<div class="bernstein-overlay">
+			<BernsteinPlot degree={controlPointCount - 1} {parameter} />
+		</div>
+	{/if}
     <canvas bind:this={canvasRef}></canvas>
 </div>
 
@@ -208,6 +250,13 @@
 
 	.point-count {
 		color: #4b5563;
+	}
+
+	.bernstein-overlay {
+		position: absolute;
+		z-index: 2;
+		right: 0.75rem;
+		bottom: 0.75rem;
 	}
 
     canvas {
