@@ -79,15 +79,24 @@ abstract class BaseTool {
 class SelectTool extends BaseTool {
 	private selectedPoint: Point | null = null;
 	private readonly raycaster = new THREE.Raycaster();
+	private activePointerId: number | null = null;
+	private previousPointer = { x: 0, y: 0 };
 
 	public enable() {
 		this.canvas.addEventListener("pointerdown", this.onPointerDown);
+		this.canvas.addEventListener("pointermove", this.onPointerMove);
+		this.canvas.addEventListener("pointerup", this.onPointerUp);
+		this.canvas.addEventListener("pointercancel", this.onPointerUp);
 		window.addEventListener("keydown", this.onKeyDown);
 	}
 
 	public disable() {
 		this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+		this.canvas.removeEventListener("pointermove", this.onPointerMove);
+		this.canvas.removeEventListener("pointerup", this.onPointerUp);
+		this.canvas.removeEventListener("pointercancel", this.onPointerUp);
 		window.removeEventListener("keydown", this.onKeyDown);
+		this.cancelTranslation();
 		this.setSelectedPoint(null);
 	}
 
@@ -118,9 +127,64 @@ class SelectTool extends BaseTool {
 	};
 
 	private readonly onPointerDown = (event: PointerEvent): void => {
-		if (event.button === 0) {
-			this.setSelectedPoint(this.getPointAt(event));
+		if (event.button !== 0) {
+			return;
 		}
+
+		if (!event.shiftKey) {
+			this.setSelectedPoint(this.getPointAt(event));
+			return;
+		}
+
+		if (this.sceneState.PointManager.getPoints().length === 0) {
+			return;
+		}
+
+		event.preventDefault();
+		this.activePointerId = event.pointerId;
+		this.previousPointer = { x: event.clientX, y: event.clientY };
+		this.canvas.setPointerCapture(event.pointerId);
+	};
+
+	private readonly onPointerMove = (event: PointerEvent): void => {
+		if (event.pointerId !== this.activePointerId) {
+			return;
+		}
+
+		const rect = this.canvas.getBoundingClientRect();
+		if (rect.width === 0 || rect.height === 0) {
+			return;
+		}
+
+		const worldWidth =
+			(this.viewport.camera.right - this.viewport.camera.left) /
+			this.viewport.camera.zoom;
+		const worldHeight =
+			(this.viewport.camera.top - this.viewport.camera.bottom) /
+			this.viewport.camera.zoom;
+		const deltaX =
+			((event.clientX - this.previousPointer.x) / rect.width) * worldWidth;
+		const deltaY =
+			-((event.clientY - this.previousPointer.y) / rect.height) * worldHeight;
+
+		this.sceneState.PointManager.translatePoints(deltaX, deltaY);
+		this.previousPointer = { x: event.clientX, y: event.clientY };
+	};
+
+	private readonly onPointerUp = (event: PointerEvent): void => {
+		if (event.pointerId === this.activePointerId) {
+			this.cancelTranslation();
+		}
+	};
+
+	private readonly cancelTranslation = (): void => {
+		if (
+			this.activePointerId !== null &&
+			this.canvas.hasPointerCapture(this.activePointerId)
+		) {
+			this.canvas.releasePointerCapture(this.activePointerId);
+		}
+		this.activePointerId = null;
 	};
 
 	private readonly onKeyDown = (event: KeyboardEvent): void => {

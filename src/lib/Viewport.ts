@@ -67,7 +67,7 @@ export class Viewport {
 	}
 
 	private readonly onPointerDown = (event: PointerEvent): void => {
-		if (!this.allowedMouseButtons.has(event.button)) {
+		if (event.shiftKey || !this.allowedMouseButtons.has(event.button)) {
 			return;
 		}
 

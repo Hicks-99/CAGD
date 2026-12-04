@@ -54,6 +54,7 @@ export class PointManager {
 	private readonly pointMaterial = new THREE.MeshBasicMaterial({
 		color: 0xff0000,
 	});
+	private isBatchingPointChanges = false;
 
 	constructor(
 		private readonly scene: THREE.Scene,
@@ -100,9 +101,28 @@ export class PointManager {
 		return this.points;
 	}
 
+	public translatePoints(deltaX: number, deltaY: number): void {
+		if (this.points.length === 0 || (deltaX === 0 && deltaY === 0)) {
+			return;
+		}
+
+		this.isBatchingPointChanges = true;
+		try {
+			for (const point of this.points) {
+				point.setPosition(point.x + deltaX, point.y + deltaY);
+			}
+		} finally {
+			this.isBatchingPointChanges = false;
+		}
+
+		this.viewport.render();
+	}
+
 	private readonly onPointChanged = (point: Point): void => {
 		point.mesh.position.set(point.x, point.y, 2);
-		this.viewport.render();
+		if (!this.isBatchingPointChanges) {
+			this.viewport.render();
+		}
 	};
 
 	public getPointMeshes(): THREE.Mesh[] {
