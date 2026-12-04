@@ -35,6 +35,10 @@ export class Vector {
 		this.unsubscribeTo();
 	}
 
+	public setVisible(visible: boolean): void {
+		this.arrow.visible = visible;
+	}
+
 	public update(): void {
 		const start = new THREE.Vector3(this.from.x, this.from.y, 0);
 		const end = new THREE.Vector3(this.to.x, this.to.y, 0);
@@ -54,6 +58,7 @@ export class Vector {
 export class VectorManager {
 	private readonly vectors: Vector[] = [];
 	private readonly listeners = new Set<() => void>();
+	private vectorsVisible = true;
 
 	constructor(
 		private readonly scene: THREE.Scene,
@@ -62,6 +67,7 @@ export class VectorManager {
 
 	public addVector(from: Point, to: Point): Vector {
 		const vector = new Vector(from, to, this.scene);
+		vector.setVisible(this.vectorsVisible);
 		this.vectors.push(vector);
 		this.notify();
 		this.viewport.render();
@@ -79,6 +85,18 @@ export class VectorManager {
 
 	public getVectors(): Vector[] {
 		return this.vectors;
+	}
+
+	public setVisible(visible: boolean): void {
+		if (this.vectorsVisible === visible) {
+			return;
+		}
+
+		this.vectorsVisible = visible;
+		for (const vector of this.vectors) {
+			vector.setVisible(visible);
+		}
+		this.viewport.render();
 	}
 
 	public getVectorAtPosition(

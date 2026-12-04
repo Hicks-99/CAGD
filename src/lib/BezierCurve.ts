@@ -92,6 +92,7 @@ export class BezierCurve {
 			...options,
 			parameter: Math.min(range.max, Math.max(range.min, options.parameter)),
 		};
+		this.vectors.setVisible(this.options.showControlPolygon);
 		this.update();
 	}
 
@@ -310,6 +311,7 @@ export class BezierCurve {
 	public dispose(): void {
 		this.unsubscribeFromPoints();
 		this.unsubscribeFromVectors();
+		this.vectors.setVisible(true);
 		for (const unsubscribe of this.pointSubscriptions.values()) unsubscribe();
 		this.pointSubscriptions.clear();
 		this.clearGeometry();
