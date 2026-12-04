@@ -38,6 +38,34 @@ export class Viewport {
 		this.allowedMouseButtons.add(0);
 	}
 
+	public zoomBy(factor: number): void {
+		this.camera.zoom = Math.min(Math.max(this.camera.zoom * factor, 0.1), 10);
+		this.camera.updateProjectionMatrix();
+		this.render();
+	}
+
+	public centerOnPoints(points: readonly THREE.Vector2[]): void {
+		if (points.length === 0) {
+			return;
+		}
+
+		const bounds = new THREE.Box2().setFromPoints([...points]);
+		const size = bounds.getSize(new THREE.Vector2());
+		const center = bounds.getCenter(new THREE.Vector2());
+		const width = Math.max(size.x, Number.EPSILON);
+		const height = Math.max(size.y, Number.EPSILON);
+
+		this.camera.position.x = center.x;
+		this.camera.position.y = center.y;
+		this.camera.zoom = Math.min(
+			10,
+			(this.camera.right - this.camera.left) / (width * 1.2),
+			(this.camera.top - this.camera.bottom) / (height * 1.2),
+		);
+		this.camera.updateProjectionMatrix();
+		this.render();
+	}
+
 	private readonly onPointerDown = (event: PointerEvent): void => {
 		if (!this.allowedMouseButtons.has(event.button)) {
 			return;
@@ -62,9 +90,10 @@ export class Viewport {
 			(this.camera.right - this.camera.left) / this.camera.zoom;
 		const worldHeight =
 			(this.camera.top - this.camera.bottom) / this.camera.zoom;
+		const rect = this.canvas.getBoundingClientRect();
 
-		this.camera.position.x -= (deltaX / this.canvas.width) * worldWidth;
-		this.camera.position.y += (deltaY / this.canvas.height) * worldHeight;
+		this.camera.position.x -= (deltaX / rect.width) * worldWidth;
+		this.camera.position.y += (deltaY / rect.height) * worldHeight;
 
 		this.prevPointer = { x: event.clientX, y: event.clientY };
 		this.render();
@@ -81,13 +110,7 @@ export class Viewport {
 		event.preventDefault();
 		const zoomFactor = event.deltaY < 0 ? 1.1 : 0.9;
 
-		this.camera.zoom = Math.min(
-			Math.max(this.camera.zoom * zoomFactor, 0.1),
-			10,
-		);
-
-		this.camera.updateProjectionMatrix();
-		this.render();
+		this.zoomBy(zoomFactor);
 	};
 
 	public dispose(): void {

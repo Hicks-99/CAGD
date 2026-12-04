@@ -56,6 +56,18 @@
 	let renderer: THREE.WebGLRenderer;
 	let viewport: Viewport | null = $state(null);
 
+	function centerView(): void {
+		if (!viewport || !sceneState) {
+			return;
+		}
+
+		viewport.centerOnPoints(
+			sceneState.PointManager.getPoints().map(
+				(point) => new THREE.Vector2(point.x, point.y),
+			),
+		);
+	}
+
 	onMount(() => {
 		scene = new THREE.Scene();
 		scene.background = new THREE.Color(0xffffff);
@@ -129,19 +141,7 @@
 			),
 		);
 
-		const bounds = new THREE.Box2().setFromPoints(polygon);
-		const size = bounds.getSize(new THREE.Vector2());
-		const center = bounds.getCenter(new THREE.Vector2());
-		const width = Math.max(size.x, Number.EPSILON);
-		const height = Math.max(size.y, Number.EPSILON);
-		camera.position.x = center.x;
-		camera.position.y = center.y;
-		camera.zoom = Math.min(
-			(camera.right - camera.left) / (width * 1.2),
-			(camera.top - camera.bottom) / (height * 1.2),
-		);
-		camera.updateProjectionMatrix();
-		viewport.render();
+		viewport.centerOnPoints(polygon);
 
 		return () => {
 			for (const vector of importedVectors) {
@@ -199,6 +199,11 @@
 		<span class="point-count">
 			{controlPointCount} Kontrollpunkte (Grad {Math.max(controlPointCount - 1, 0)})
 		</span>
+		<div class="view-controls" aria-label="Ansichtssteuerung">
+			<button type="button" onclick={() => viewport?.zoomBy(1.2)} aria-label="Vergrößern" title="Vergrößern">+</button>
+			<button type="button" onclick={() => viewport?.zoomBy(1 / 1.2)} aria-label="Verkleinern" title="Verkleinern">−</button>
+			<button type="button" onclick={centerView} aria-label="Ansicht auf Polygonzug zentrieren" title="Ansicht auf Polygonzug zentrieren">Zentrieren</button>
+		</div>
 	</div>
 	{#if algorithm === "bernstein" && showBernsteinPolynomials && controlPointCount >= 2}
 		<div class="bernstein-overlay">
@@ -250,6 +255,22 @@
 
 	.point-count {
 		color: #4b5563;
+	}
+
+	.view-controls {
+		display: inline-flex;
+		gap: 0.25rem;
+	}
+
+	.view-controls button {
+		min-width: 1.75rem;
+		padding: 0.2rem 0.4rem;
+		border: 1px solid #9ca3af;
+		border-radius: 4px;
+		background: white;
+		color: #111827;
+		cursor: pointer;
+		font: inherit;
 	}
 
 	.bernstein-overlay {
