@@ -84,7 +84,7 @@
 		const unsubscribeFromPointCount = pointManager.subscribe(() => {
 			controlPointCount = pointManager.getPoints().length;
 		});
-		bezierCurve = new BezierCurve(scene, pointManager, viewport);
+		bezierCurve = new BezierCurve(scene, pointManager, vectorManager, viewport);
 		bezierCurve.setOptions(curveOptions());
 
 		new Tools(canvasRef, scene, viewport, toolbar, sceneState);

@@ -53,6 +53,7 @@ export class Vector {
 
 export class VectorManager {
 	private readonly vectors: Vector[] = [];
+	private readonly listeners = new Set<() => void>();
 
 	constructor(
 		private readonly scene: THREE.Scene,
@@ -62,8 +63,18 @@ export class VectorManager {
 	public addVector(from: Point, to: Point): Vector {
 		const vector = new Vector(from, to, this.scene);
 		this.vectors.push(vector);
+		this.notify();
 		this.viewport.render();
 		return vector;
+	}
+
+	public subscribe(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	private notify(): void {
+		for (const listener of this.listeners) listener();
 	}
 
 	public getVectors(): Vector[] {
@@ -123,6 +134,7 @@ export class VectorManager {
 
 		vector.dispose();
 		this.vectors.splice(index, 1);
+		this.notify();
 		this.viewport.render();
 	}
 }

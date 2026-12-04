@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Point, PointManager } from "./Point";
+import type { VectorManager } from "./Vector";
 import type { Viewport } from "./Viewport";
 
 export type CurveAlgorithm = "deCasteljau" | "bernstein";
@@ -63,6 +64,7 @@ export class BezierCurve {
 	private readonly pointSubscriptions = new Map<Point, () => void>();
 	private readonly dynamicGeometries: THREE.BufferGeometry[] = [];
 	private readonly unsubscribeFromPoints: () => void;
+	private readonly unsubscribeFromVectors: () => void;
 	private options: BezierCurveOptions = {
 		algorithm: "deCasteljau",
 		parameter: 0.5,
@@ -74,11 +76,13 @@ export class BezierCurve {
 	constructor(
 		private readonly scene: THREE.Scene,
 		private readonly points: PointManager,
+		private readonly vectors: VectorManager,
 		private readonly viewport: Viewport,
 	) {
 		this.group.renderOrder = 5;
 		this.scene.add(this.group);
 		this.unsubscribeFromPoints = points.subscribe(this.syncPoints);
+		this.unsubscribeFromVectors = vectors.subscribe(this.update);
 		this.syncPoints();
 	}
 
@@ -122,43 +126,105 @@ export class BezierCurve {
 		return curve;
 	}
 
+	private getConnectedPointGroups(): Point[][] {
+		const points = this.points.getPoints();
+		const vectors = this.vectors.getVectors();
+		const neighbors = new Map<Point, Set<Point>>();
+		const outgoing = new Map<Point, Point[]>();
+		const incomingCount = new Map<Point, number>();
+
+		for (const point of points) {
+			neighbors.set(point, new Set());
+			outgoing.set(point, []);
+			incomingCount.set(point, 0);
+		}
+		for (const vector of vectors) {
+			neighbors.get(vector.from)?.add(vector.to);
+			neighbors.get(vector.to)?.add(vector.from);
+			outgoing.get(vector.from)?.push(vector.to);
+			incomingCount.set(vector.to, (incomingCount.get(vector.to) ?? 0) + 1);
+		}
+
+		const visited = new Set<Point>();
+		const groups: Point[][] = [];
+		for (const point of points) {
+			if (visited.has(point) || (neighbors.get(point)?.size ?? 0) === 0) continue;
+
+			const component: Point[] = [];
+			const pending = [point];
+			visited.add(point);
+			while (pending.length > 0) {
+				const current = pending.pop()!;
+				component.push(current);
+				for (const neighbor of neighbors.get(current) ?? []) {
+					if (!visited.has(neighbor)) {
+						visited.add(neighbor);
+						pending.push(neighbor);
+					}
+				}
+			}
+
+			const hasBranch = component.some(
+				(candidate) =>
+					(outgoing.get(candidate)?.length ?? 0) > 1 ||
+					(incomingCount.get(candidate) ?? 0) > 1,
+			);
+			if (hasBranch) continue;
+
+			const start = component.find((candidate) => incomingCount.get(candidate) === 0) ??
+				points.find((candidate) => candidate === point)!;
+			const ordered: Point[] = [];
+			let current: Point | undefined = start;
+			while (current && !ordered.includes(current)) {
+				ordered.push(current);
+				current = outgoing.get(current)?.[0];
+			}
+			if (ordered.length === component.length) groups.push(ordered);
+		}
+		return groups;
+	}
+
 	private readonly update = (): void => {
 		this.clearGeometry();
-		const controlPoints = this.points.getPoints().map(
-			(point) => new THREE.Vector3(point.x, point.y, 0),
-		);
 
 		if (this.options.showControlPolygon) {
-			this.addLine(controlPoints, this.controlPolygonMaterial, 0.45);
+			for (const vector of this.vectors.getVectors()) {
+				this.addLine(
+					[
+						new THREE.Vector3(vector.from.x, vector.from.y, 0),
+						new THREE.Vector3(vector.to.x, vector.to.y, 0),
+					],
+					this.controlPolygonMaterial,
+					0.45,
+				);
+			}
 		}
 
-		if (controlPoints.length < 2) {
-			this.viewport.render();
-			return;
-		}
+		for (const group of this.getConnectedPointGroups()) {
+			const controlPoints = group.map((point) => new THREE.Vector3(point.x, point.y, 0));
+			const { min, max } = parameterRanges[this.options.algorithm];
+			if (min < 0) {
+				this.addLine(this.sampleCurve(controlPoints, min, 0), this.extrapolatedCurveMaterial, 0.5);
+			}
+			this.addLine(this.sampleCurve(controlPoints, 0, 1), this.curveMaterial, 0.55);
+			if (max > 1) {
+				this.addLine(this.sampleCurve(controlPoints, 1, max), this.extrapolatedCurveMaterial, 0.5);
+			}
 
-		const { min, max } = parameterRanges[this.options.algorithm];
-		if (min < 0) {
-			this.addLine(this.sampleCurve(controlPoints, min, 0), this.extrapolatedCurveMaterial, 0.5);
-		}
-		this.addLine(this.sampleCurve(controlPoints, 0, 1), this.curveMaterial, 0.55);
-		if (max > 1) {
-			this.addLine(this.sampleCurve(controlPoints, 1, max), this.extrapolatedCurveMaterial, 0.5);
-		}
+			if (
+				this.options.algorithm === "deCasteljau" &&
+				(this.options.showConstruction || this.options.showIntermediatePoints)
+			) {
+				this.drawDeCasteljauConstruction(controlPoints);
+			}
 
-		if (
-			this.options.algorithm === "deCasteljau" &&
-			(this.options.showConstruction || this.options.showIntermediatePoints)
-		) {
-			this.drawDeCasteljauConstruction(controlPoints);
+			this.addPoint(
+				this.evaluate(controlPoints, this.options.parameter),
+				this.curvePointGeometry,
+				this.curvePointMaterial,
+				0.8,
+			);
 		}
-
-		this.addPoint(
-			this.evaluate(controlPoints, this.options.parameter),
-			this.curvePointGeometry,
-			this.curvePointMaterial,
-			0.8,
-		);
 		this.viewport.render();
 	};
 
@@ -243,6 +309,7 @@ export class BezierCurve {
 
 	public dispose(): void {
 		this.unsubscribeFromPoints();
+		this.unsubscribeFromVectors();
 		for (const unsubscribe of this.pointSubscriptions.values()) unsubscribe();
 		this.pointSubscriptions.clear();
 		this.clearGeometry();

@@ -142,12 +142,19 @@ class PointTool extends BaseTool {
 	private hoveredPoint: Point | null = null;
 	private readonly raycaster = new THREE.Raycaster();
 	private static readonly hoverScale = 1.5;
+	private activePointerId: number | null = null;
+	private readonly onPointerCancel = (event: PointerEvent): void => {
+		if (event.pointerId !== this.activePointerId) return;
+		this.currentPoint = null;
+		this.activePointerId = null;
+	};
 
 	public enable() {
 		this.viewport.disableLeftClick();
 		this.canvas.addEventListener("pointerdown", this.onPointerDown);
 		this.canvas.addEventListener("pointermove", this.onPointerMove);
 		this.canvas.addEventListener("pointerup", this.onPointerUp);
+		this.canvas.addEventListener("pointercancel", this.onPointerCancel);
 		this.canvas.addEventListener("pointerleave", this.onPointerLeave);
 	}
 
@@ -156,9 +163,11 @@ class PointTool extends BaseTool {
 		this.canvas.removeEventListener("pointerdown", this.onPointerDown);
 		this.canvas.removeEventListener("pointermove", this.onPointerMove);
 		this.canvas.removeEventListener("pointerup", this.onPointerUp);
+		this.canvas.removeEventListener("pointercancel", this.onPointerCancel);
 		this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
 		this.resetHoverState();
 		this.currentPoint = null;
+		this.activePointerId = null;
 	}
 
 	private readonly getNormalizedDeviceCoordinates = (
@@ -226,6 +235,10 @@ class PointTool extends BaseTool {
 	private readonly onPointerDown = (event: PointerEvent) => {
 		if (event.button !== 0) return;
 
+		this.activePointerId = event.pointerId;
+		if (this.canvas.setPointerCapture) {
+			this.canvas.setPointerCapture(event.pointerId);
+		}
 		if (this.hoveredPoint) {
 			this.currentPoint = this.hoveredPoint;
 			return;
@@ -259,7 +272,7 @@ class PointTool extends BaseTool {
 	};
 
 	private readonly onPointerMove = (event: PointerEvent) => {
-		if (!this.currentPoint) {
+		if (!this.currentPoint || event.pointerId !== this.activePointerId) {
 			this.updateHoverState(event);
 			return;
 		}
@@ -269,11 +282,19 @@ class PointTool extends BaseTool {
 	};
 
 	private readonly onPointerUp = (event: PointerEvent) => {
-		if (event.button !== 0 || !this.currentPoint) return;
+		if (
+			event.button !== 0 ||
+			!this.currentPoint ||
+			event.pointerId !== this.activePointerId
+		) return;
 
 		const worldPos = this.getWorldPosition(event);
 		this.currentPoint.setPosition(worldPos.x, worldPos.y);
 		this.currentPoint = null;
+		this.activePointerId = null;
+		if (this.canvas.hasPointerCapture(event.pointerId)) {
+			this.canvas.releasePointerCapture(event.pointerId);
+		}
 	};
 
 	private readonly onPointerLeave = () => {
